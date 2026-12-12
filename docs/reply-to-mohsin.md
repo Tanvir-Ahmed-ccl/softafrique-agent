@@ -260,35 +260,36 @@ that came out of writing this. Where a claim is provable from source or CI it
 says so; where it needs the Windows session the command and expected value are in
 section 5, with the result left blank for the run.
 
-## 1. MSI signing — recommendation: sign before any deployment
+## 1. MSI signing — decided: Azure Artifact Signing
 
-**Sign the pilot, not just GA.** This goes to Kwame as the recommendation, with
-the reasoning attached.
+**Decision (12 December).** Sign the pilot and GA with **Azure Artifact Signing**
+(formerly Trusted Signing), Basic tier, about US$10 per month. Softafrique's
+internal signing platform is on hold. Organization identity verification has
+been started; signing stays inactive in CI until verification completes and a
+Public Trust certificate profile exists. This is a cost and identity process,
+not an engineering unknown.
 
 An unsigned MSI is not a "Windows will warn" inconvenience. On any estate with
 SmartScreen or AppLocker enforced it is **blocked outright**, which is most
-managed estates, and it fails at the least useful possible moment — the technician
-has committed to the deployment and the failure looks like the agent is broken
-rather than like the package is untrusted. A failed site deployment costs a
-technician visit, a support call and confidence; a code-signing certificate is a
-predictable annual line item. The pilot sites are real customer sites, so the
-pilot is already in the population the block applies to.
+managed estates, and it fails at the least useful possible moment — the
+technician has committed to the deployment and the failure looks like the agent
+is broken rather than like the package is untrusted. A failed site deployment
+costs a technician visit, a support call and confidence, so the pilot is signed
+too, not only GA.
 
-Mechanically, sign the MSI **and all three exes** (`SoftafriqueBackupAgent.exe`,
-`restic.exe`, `validatepath.exe`) with SHA-256 and a timestamp; an MSI whose
-payload is unsigned still trips the checks, and the procedure is already written
-in `OPERATIONS.md` under **Signing**. Two certificate options:
+Mechanically, sign the MSI and Softafrique's two executables
+(`SoftafriqueBackupAgent.exe`, `validatepath.exe`) with SHA-256 and a timestamp;
+an MSI whose payload is unsigned still trips the checks. Do **not** re-sign
+`restic.exe`: it is third-party code and signing it would assert authorship of a
+binary Softafrique did not build. Artifact Signing is configured through the
+repository variables and service-principal secrets in `OPERATIONS.md` under
+**Signing**; the CI identity needs the **Artifact Signing Certificate Profile
+Signer** role, and the region-specific endpoint must match the account.
 
-- **OV (organisation-validated):** cheaper; SmartScreen reputation builds over
-  downloads, so early sites may still warn.
-- **EV (extended-validation):** higher annual cost; immediate SmartScreen
-  reputation, no warm-up.
-
-**Recommendation:** EV if any pilot site enforces SmartScreen or AppLocker, which
-you have said some do. If the budget only stretches to OV, sign anyway — OV is
-strictly better than unsigned — and expect warnings until reputation builds.
-Either way, re-test the RMM deployment after signing, because Tactical RMM
-verifies the hash it was handed and a re-signed artefact changes it.
+The managed certificate is short-lived (about three days) and timestamping is
+therefore mandatory; the script always timestamps. Re-test the RMM deployment
+after signing, because Tactical RMM verifies the hash it was handed and a
+re-signed artefact changes it.
 
 ## 2. Deliverable sections — the agent half
 
@@ -858,13 +859,14 @@ offline outcomes, and never fails the uninstall. Reactivation still needs your
 admin call to `/api/v1/admin/device/{device_id}/reenroll`; we have no code path
 that restores credentials locally.
 
-Signing is ready as a switch-on, not enabled. `scripts/sign-windows.ps1` signs
-the two agents and the MSI with SHA-256 and an RFC 3161 timestamp, verifies all
-three with `signtool verify /pa`, and deliberately leaves `restic.exe` alone.
-The tag build uses it when `SOFTAFRIQUE_SIGNING_PFX_BASE64` and
-`SOFTAFRIQUE_SIGNING_PFX_PASSWORD` are configured, and fails loudly if a
-configured certificate cannot sign or verify. It is a cost decision for Kwame,
-not a code change.
+Signing is now decided, not an open cost question: Azure Artifact Signing,
+Basic tier, with the internal platform on hold. `scripts/sign-windows.ps1` signs
+the two Softafrique executables and the MSI with SHA-256 and an RFC 3161
+timestamp, verifies each with `signtool verify /pa`, and deliberately leaves
+`restic.exe` alone. The tag build uses Artifact Signing when the
+`AZURE_CODE_SIGNING_*` account variables and `AZURE_*` service-principal secrets
+are configured, and fails loudly if a configured account cannot sign or verify.
+It stays skipped until Microsoft completes organization identity verification.
 
 For deployments, v0.2.36 is cut as a tag, and the tag build publishes the
 canonical versioned MSI together with `SHA256SUMS` on the GitHub release. The
@@ -878,3 +880,34 @@ test failure where the short-lived `withdraw` command left `agent.log` open, a
 bad column name in the new compiled-UI assertion, a wrong path in the checksum
 step, and a `gh` call that assumed a checkout. All four are fixed; the release
 was re-cut as 0.2.36 rather than moving tags that had already been pushed.
+
+## 14. Decisions accepted, and the deployment gate
+
+The four open items are decided. Nothing in the agent changes to accept them,
+except the signing path; the rest are server-side or policy decisions.
+
+1. **Key escrow — approved.** Softafrique retains each device's recovery key in a
+   secure vault with restricted, audited access, and tells customers plainly
+   that it holds the key so it can help restore data if the device is lost.
+   Retrieval stays an operator action; the agent never fetches the key.
+2. **Backup storage — dedicated server now, remote later.** The agent only uses
+   the repository URL returned by `/enroll`, so the move is a storage/gateway
+   change with no agent reinstall.
+3. **Retention — twelve monthly recovery points for now.** Retention runs
+   server-side from a trusted machine; the agent stays append-only. Implementing
+   the 12-month job is gateway/storage work. Until it exists, storage grows,
+   which is the safe interim state.
+4. **Code signing — Azure Artifact Signing, about US$10/month.** The internal
+   signing platform is on hold and organization identity verification has been
+   started. Signing activates when verification completes; the agent now has an
+   Artifact Signing path and keeps the old PFX flow only as a dormant fallback.
+
+**Deployment gate: rotate the development credentials first.** No customer
+deployment until every development credential is replaced and the old value is
+proven dead — the gateway development tenant and its admin/device credentials,
+unspent enrollment tokens, test repository passwords, the Azure signing service
+principal and its `AZURE_*` secrets, the Tactical RMM deployment credentials, and
+the TLS/storage administrative credentials. The repository itself holds no real
+credentials; the values in these docs and the unit tests are placeholders. The
+checklist and sign-off are in
+[`OPERATIONS.md`](OPERATIONS.md#pre-deployment-credential-rotation).

@@ -224,23 +224,51 @@ directory.
 
 ## Signing
 
-The current pilot ships unsigned while the certificate secrets are absent. Before GA, configure the code signing
-certificate in CI with these repository secrets:
+The approved path is **Azure Artifact Signing** (formerly Trusted Signing), Basic
+tier, about US$10 per month. Softafrique's internal signing platform is on hold;
+do not stand up a second path while Artifact Signing is the decision.
 
-* `SOFTAFRIQUE_SIGNING_PFX_BASE64`: the PFX file, base64-encoded.
-* `SOFTAFRIQUE_SIGNING_PFX_PASSWORD`: the PFX password.
+Signing is **inactive until Microsoft completes organization identity
+verification** and a Public Trust certificate profile exists. Starting that
+verification is an external business/identity step and is the first deployment
+gate; it cannot be done from this repository. Until it completes, the pilot MSI
+and executables are unsigned and sites with SmartScreen or AppLocker enforced
+may block them.
 
-On a tag build, `scripts/sign-windows.ps1` signs
-`SoftafriqueBackupAgent.exe` and `validatepath.exe` before the MSI is built,
-then signs the MSI and runs `signtool verify /pa` on each file. The install
-smoke test runs after signing, so the signed package is installed as well as
-verified. While the secrets are absent the step prints a skip and the build
-remains unsigned. If you publish a signed MSI, compute its SHA256 **after**
+Once verification completes:
+
+1. Create the Artifact Signing account and a **Public Trust** certificate
+   profile in the account's region.
+2. Grant the CI identity the **Artifact Signing Certificate Profile Signer**
+   role. Being subscription Owner or Contributor is not enough, and a missing
+   role is the usual cause of a `403`.
+3. Configure the tag build:
+   * Repository **variables**: `AZURE_CODE_SIGNING_ENDPOINT`,
+     `AZURE_CODE_SIGNING_ACCOUNT`, `AZURE_CODE_SIGNING_PROFILE`.
+   * Repository **secrets**: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
+     `AZURE_CLIENT_SECRET`.
+4. Cut a tag. `scripts/sign-windows.ps1` builds `metadata.json`, signs
+   `SoftafriqueBackupAgent.exe` and `validatepath.exe` before the MSI is built,
+   then signs the MSI and runs `signtool verify /pa` on each file. The install
+   smoke test runs after signing, so the signed package is installed as well as
+   verified.
+
+The endpoint is region-specific (`https://<region>.codesigning.azure.net/`) and
+must match the account and certificate profile. A mismatch is the usual cause of
+a `403`. The CI job installs the `Microsoft.ArtifactSigning.Client` dlib; a local
+signer can instead install `Microsoft.Azure.ArtifactSigningClientTools` and set
+`AZURE_CODE_SIGNING_DLIB` to `Azure.CodeSigning.Dlib.dll`.
+
+The old PFX variables (`SOFTAFRIQUE_SIGNING_PFX_BASE64`,
+`SOFTAFRIQUE_SIGNING_PFX_PASSWORD`) remain only as a fallback for an environment
+that already has a certificate. They are not the plan and should not be
+provisioned. While neither path is configured the step prints a skip and the
+build stays unsigned. If you publish a signed MSI, compute its SHA256 **after**
 signing; the signature changes the hash.
 
 The script does **not** re-sign `restic.exe`. That is third-party code, and
 signing it with Softafrique's certificate would assert authorship of a binary
-Softafrique did not build.
+Softafrique did not build. Sign the MSI and Softafrique's own two executables.
 
 An MSI whose payload is unsigned will install on a pilot machine and fail on
 anything with SmartScreen or AppLocker enforced, which is most managed estates.
@@ -297,15 +325,60 @@ real install with a trailing separator on `BACKUPPATH`, asserts the service is
 running, checks the rendered `include` value, and then uninstalls. That is the
 check a compiled-table assertion cannot provide.
 
+## Pre-deployment credential rotation
+
+**This is a hard gate. No customer deployment until it is signed off.** A
+pilot built with development credentials can hand a customer a device whose
+credentials are already in a developer's shell history, a CI log, a test tenant
+or a shared password manager.
+
+Rotate all of the following, not only the gateway password:
+
+| Credential | Where it lives | Rotate / revoke |
+| --- | --- | --- |
+| Gateway development tenant credentials | gateway admin/dashboard, developer notes | issue a fresh tenant, revoke the dev tenant's admin and device credentials |
+| Enrollment tokens used in testing | dashboard, RMM test jobs, shell history | revoke unspent tokens; never reuse a token across environments |
+| Test repository/device passwords | test gateway, test hosts | delete test devices, let production enrollments mint new ones |
+| Azure Artifact Signing service principal | GitHub Actions secrets `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` | create a production-only signer identity with the Certificate Profile Signer role; retire the development one |
+| GitHub Actions secrets and variables | repository settings | rotate `AZURE_*` and any legacy `SOFTAFRIQUE_SIGNING_*` values; confirm old values no longer sign |
+| Tactical RMM API/deploy credentials | RMM settings, CI | rotate and re-scope to the production tenant |
+| TLS/domain and storage administrative credentials | registrar, dedicated storage server | rotate before the storage server serves customer repositories |
+
+Procedure:
+
+1. Inventory every credential class above and record the owner and the last
+   rotation date.
+2. Issue the production credential; do not copy the development value.
+3. Update the vault, the gateway and CI to the new value.
+4. Revoke the old value and prove it fails: a request with the old enrollment
+   token or device password must be rejected, not merely unused.
+5. Record the sign-off in the deployment ticket. A deployment with an unsigned
+   rotation record does not proceed.
+
+The repository itself contains no real development credentials. The secrets in
+`docs/`, unit tests and examples are placeholders (`9f2c4a7b1d8e`,
+`smtl_9f2c1d4e7a8b4c0f`, and similar); they are not valid anywhere. That is not
+a substitute for the rotation above, because the credentials that matter live in
+the gateway, Azure and CI, not in Git.
+
 ## What still needs a human or a server-side decision
 
-* **Retention.** The gateway is append-only and the agent has no `forget` or
-  `prune` code path. Until a retention job exists, storage grows without bound.
-  That is the safe default, not an oversight, but it needs a server-side answer
-  before the fleet gets large.
-* **Key escrow retrieval.** The dashboard holds the escrowed key. Nothing in the
-  agent fetches it, by design; `agent reimport` takes it as a file from an
-  operator.
+* **Retention — decided.** Twelve monthly recovery points for now, extended
+  later. Retention is a server-side job run from a trusted machine with a
+  different credential; the agent remains append-only and has no `forget` or
+  `prune` path. Until that job is implemented, storage still grows without
+  bound, so implementing the 12-month schedule is the remaining work. The safe
+  direction while it is missing is to keep everything.
+* **Backup storage — decided.** Use a dedicated backup storage server for now,
+  and move the storage to a remote server later. The agent only ever uses the
+  repository URL that `/enroll` returns, so the move is a gateway/storage change
+  and does not require reinstalling agents.
+* **Key escrow — decided.** Softafrique retains a copy of each device's recovery
+  key in a secure vault with restricted, audited access. Customers are told
+  plainly that Softafrique holds these keys so it can help restore their data if
+  they lose access to their device. Retrieval remains an operator action;
+  nothing in the agent fetches the key, and `agent reimport` takes it as a file
+  from an operator.
 * **Certificate-based TLS pinning.** Go enforces TLS 1.2 minimum. There is no
   pin, so a machine trusting a rogue CA could be intercepted. Deferred until
   mohsin decides whether the gateway will publish a stable certificate chain.

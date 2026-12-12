@@ -376,6 +376,17 @@ a trusted machine with a different credential.
 The consequence is stated plainly: until a server-side retention job exists,
 storage grows without bound. That is the safe direction to be wrong in.
 
+**Decision: twelve monthly recovery points for now**, with the schedule extended
+in future. Retention runs server-side from a trusted machine with a different
+credential, because a compromised endpoint must not be able to shorten or destroy
+its own history. The agent stays append-only. Implementing the 12-month job is
+therefore gateway/storage work, not an agent change.
+
+**Decision: a dedicated backup storage server for now**, moving to a remote server
+later. The agent is unaffected by the move because it addresses whatever repository
+`/enroll` returns; the migration is a gateway/storage change and needs no agent
+reinstall.
+
 ### 3.5 Network and data protection
 
 - HTTPS is required by default; a bare host is upgraded to `https://`.
@@ -416,45 +427,69 @@ snapshot, and reactivation is an admin action at
 
 ### 3.8 Signing status
 
-The current pilot MSI and executables are **unsigned** while the signing
-certificate secrets are not configured. Customer sites with
-SmartScreen or AppLocker may show an unknown-publisher warning or block the
-install. Code signing is a GA gate, not an engineering unknown.
+**Decision: Azure Artifact Signing** (formerly Trusted Signing), Basic tier,
+about US$10 per month. Softafrique's internal signing platform is on hold. The
+pilot MSI and executables remain **unsigned today** only because Microsoft's
+organization identity verification is not yet complete; that verification has
+been started and is the gate to activation.
 
-The CI workflow is ready to sign once the certificate exists. On a tag build,
-`scripts/sign-windows.ps1` signs `SoftafriqueBackupAgent.exe` and
-`validatepath.exe` before they are packed, then signs the MSI and runs
-`signtool verify /pa` on every file. It is inactive while the secrets are absent
-and fails the build if a configured certificate cannot sign or verify.
+Once verified, tag builds sign `SoftafriqueBackupAgent.exe` and
+`validatepath.exe` before they are packed, then sign the MSI and run
+`signtool verify /pa` on every file. The workflow is inactive until the Artifact
+Signing account variables exist and fails the build if a configured account
+cannot sign or verify.
 
-Configure these GitHub Actions secrets:
+Configure repository variables and secrets:
 
-- `SOFTAFRIQUE_SIGNING_PFX_BASE64`: the PFX file, base64-encoded.
-- `SOFTAFRIQUE_SIGNING_PFX_PASSWORD`: the PFX password.
+- Variables: `AZURE_CODE_SIGNING_ENDPOINT`, `AZURE_CODE_SIGNING_ACCOUNT`,
+  `AZURE_CODE_SIGNING_PROFILE`.
+- Secrets: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`.
 
-The script uses SHA-256 and an RFC 3161 timestamp. It imports the PFX into the
-runner's certificate store and selects it by thumbprint, so the PFX password is
-never on a command line. It removes the imported certificate and the decoded PFX
-in a `finally` block. It signs Softafrique's own binaries and MSI. It
-deliberately does **not** re-sign `restic.exe`: that is third-party code, and
-re-signing it with Softafrique's certificate would assert authorship of a binary
-Softafrique did not build.
+The CI identity needs the **Artifact Signing Certificate Profile Signer** role;
+subscription Owner or Contributor is not enough. The endpoint is region-specific
+and must match the account, or signing returns `403`.
 
-The manual equivalent is:
+The script uses SHA-256 and an RFC 3161 timestamp from
+`http://timestamp.acs.microsoft.com`. It writes a short-lived `metadata.json`
+with the account and profile, signs through the Artifact Signing dlib, and
+removes the metadata in a `finally` block. It signs Softafrique's own binaries
+and MSI. It deliberately does **not** re-sign `restic.exe`: that is third-party
+code, and re-signing it with Softafrique's certificate would assert authorship
+of a binary Softafrique did not build.
+
+The manual equivalent, with the Artifact Signing client tools installed, is:
 
 ```powershell
-signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
-  /f softafrique-code-signing.pfx /p $env:CERT_PASSWORD `
-  SoftafriqueBackupAgent.msi `
-  SoftafriqueBackupAgent.exe validatepath.exe
+signtool sign /v /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 `
+  /dlib "C:\Program Files (x86)\Microsoft\ArtifactSigningClientTools\bin\x64\Azure.CodeSigning.Dlib.dll" `
+  /dmdf metadata.json SoftafriqueBackupAgent.msi
 signtool verify /pa /v SoftafriqueBackupAgent.msi
 ```
 
-The signed tag build is installed and uninstalled by the same workflow, so the
-smoke test covers the bytes that are published. Signing is inactive until the
-secrets exist; the canonical MSI is unsigned while they are absent. The release
-job computes `SHA256SUMS` from the exact MSI it uploads, so signing changing the
-hash cannot leave a stale checksum behind.
+The old PFX variables remain only as a fallback for an environment that already
+has a certificate; they are not the plan and should not be provisioned. The
+signed tag build is installed and uninstalled by the same workflow, so the smoke
+test covers the bytes that are published. The release job computes `SHA256SUMS`
+from the exact MSI it uploads, so signing changing the hash cannot leave a stale
+checksum behind.
+
+### 3.9 Key escrow and customer disclosure
+
+Softafrique retains a copy of each device's restic recovery key
+(`encryption_key`) in a secure vault with restricted, audited access. The key is
+escrowed at enrollment and returned unchanged on re-enrollment, so a lost device
+can be restored without orphaning its history.
+
+Customers are told plainly that Softafrique holds these keys so it can help
+restore their data if they lose access to their device. The key is not a
+customer-facing password; it never appears in `status.json`, `agent.log`, the MSI
+or a command line.
+
+Escrow retrieval is an operator action. Nothing in the agent fetches the key, and
+`reimport` takes it as a file from an operator. Before the first customer
+deployment, every development credential used to reach the vault, the gateway and
+the signing account is rotated and the old value is proven dead; see the
+credential-rotation gate in [`OPERATIONS.md`](OPERATIONS.md#pre-deployment-credential-rotation).
 
 ---
 
@@ -476,7 +511,8 @@ Deployments should pin the release and verify the hash, not pull “the latest
 artifact in Actions”.
 
 The MSI is WiX v5, x64, per-machine, and carries the agent, `restic.exe` and
-`validatepath.exe`. It is unsigned in this release.
+`validatepath.exe`. It is unsigned in this release because Azure Artifact
+Signing organization verification is not yet complete.
 
 ### 4.2 MSI properties
 

@@ -41,7 +41,8 @@ device.
 call, and `TestArgsNeverContainRetentionCommands` asserts their absence by
 reading the source. A PC that is fully compromised by ransomware still cannot
 delete its own backups. Retention is a server-side decision, made from a
-trusted machine with a different credential.
+trusted machine with a different credential; the agreed schedule keeps twelve
+monthly recovery points for now.
 
 **The repository key never touches disk in the clear, and never a command
 line.** `POST /enroll` returns it, the agent seals it with DPAPI in *machine*
@@ -126,7 +127,7 @@ make test                 # unit tests
 make vet                  # vet, including GOOS=windows
 make build-mac            # developer binary
 make build-windows        # agent.exe + bundled restic.exe
-make msi VERSION=0.2.36   # unsigned pilot MSI (needs wix on PATH)
+make msi VERSION=0.2.36   # pilot MSI (signed when Azure Artifact Signing is configured; needs wix on PATH)
 ```
 
 `make build-windows` fetches `restic.exe` once and leaves it in `build/bin`, so
