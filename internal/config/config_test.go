@@ -408,3 +408,81 @@ func readFile(t *testing.T, path string) []byte {
 	}
 	return b
 }
+
+func TestLoadOpenBaoAppliesDefaults(t *testing.T) {
+	path := writeConfig(t, `
+repo: "rest:https://backup.softafrique.net/{device_id}"
+openbao:
+  address: "https://openbao.softafrique.net/"
+  role_id: "backup-agent"
+  secret_id_file: "C:\\ProgramData\\SoftafriqueBackupAgent\\openbao-secret-id"
+`)
+	cfg, err := Load(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OpenBao == nil || !cfg.OpenBao.Configured() {
+		t.Fatal("openbao section was not parsed")
+	}
+	if cfg.OpenBao.Address != "https://openbao.softafrique.net" {
+		t.Errorf("address: %q", cfg.OpenBao.Address)
+	}
+	if cfg.OpenBao.Mount != "secret" {
+		t.Errorf("mount: %q", cfg.OpenBao.Mount)
+	}
+	if cfg.OpenBao.PathPrefix != "softafrique/backup-agent/devices" {
+		t.Errorf("path_prefix: %q", cfg.OpenBao.PathPrefix)
+	}
+	if cfg.OpenBao.Required {
+		t.Error("required must default to false so a vault outage cannot block enrollment")
+	}
+}
+
+func TestOpenBaoValidation(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"no address", `
+repo: "rest:https://backup.softafrique.net/{device_id}"
+openbao:
+  token_file: "tok"
+`},
+		{"token and approle", `
+repo: "rest:https://backup.softafrique.net/{device_id}"
+openbao:
+  address: "https://openbao.example"
+  token_file: "tok"
+  role_id: "r"
+  secret_id_file: "s"
+`},
+		{"role without secret file", `
+repo: "rest:https://backup.softafrique.net/{device_id}"
+openbao:
+  address: "https://openbao.example"
+  role_id: "r"
+`},
+		{"no auth", `
+repo: "rest:https://backup.softafrique.net/{device_id}"
+openbao:
+  address: "https://openbao.example"
+`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := Load(writeConfig(t, tc.body), nil); err == nil {
+				t.Fatal("config must be rejected")
+			}
+		})
+	}
+}
+
+func TestAbsentOpenBaoIsValid(t *testing.T) {
+	cfg, err := Load(writeConfig(t, minimalConfig), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OpenBao.Configured() {
+		t.Error("a config with no openbao section must not be treated as configured")
+	}
+}

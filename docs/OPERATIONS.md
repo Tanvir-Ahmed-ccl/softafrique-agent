@@ -325,6 +325,52 @@ real install with a trailing separator on `BACKUPPATH`, asserts the service is
 running, checks the rendered `include` value, and then uninstalls. That is the
 check a compiled-table assertion cannot provide.
 
+## OpenBao key escrow
+
+OpenBao is Softafrique's centralized store for the per-device restic encryption
+key. It is optional on a device: without an `openbao:` section the agent behaves
+exactly as before and the gateway remains the only escrow. When configured, the
+agent writes one KV v2 entry per device at:
+
+```
+<mount>/data/<path_prefix>/<device_id>      default:
+secret/data/softafrique/backup-agent/devices/<device_id>
+```
+
+Only `encryption_key` is escrowed, alongside non-secret context (device id,
+tenant, repository, backup path, agent version, escrow time). `device_password`
+is never sent to OpenBao. The client can only read and write this one entry; it
+has no list, delete or rotate path, so a compromised device cannot enumerate the
+vault or destroy another device's copy.
+
+Authentication is either AppRole (`role_id` in `config.yaml`, secret id in
+`secret_id_file`) or a pre-issued token (`token_file`). Both secret files must be
+readable only by SYSTEM and Administrators. The secret id and token are read on
+use and are not written to the log or the status file. Plaintext HTTP is refused
+except to localhost; an internal CA can be supplied with `ca_file`.
+
+Enrollment escrows the key automatically. Set `openbao.required: true` to make a
+failed escrow fail enrollment; the default is `false`, so a temporary vault
+outage cannot stop a device from protecting data, because the gateway still holds
+its own copy of the key.
+
+Operator commands:
+
+```powershell
+# Escrow a device that enrolled before OpenBao was configured, or verify access.
+& $Agent escrow
+
+# Recover the key after a reimage and hand it to reimport (never printed).
+& $Agent recover-key -out C:\Temp\device.key
+& $Agent reimport -key-file C:\Temp\device.key `
+    -device-password-file C:\Temp\device.pass -device-id dev-01HQ8K2M4P
+Remove-Item C:\Temp\device.key, C:\Temp\device.pass
+```
+
+Forward OpenBao audit logs to Wazuh from the OpenBao host; that is a server-side
+configuration, not an agent setting. Escrow and recovery are auditable in OpenBao
+under the path above, so an unexpected read of a device's key is visible there.
+
 ## Pre-deployment credential rotation
 
 **This is a hard gate. No customer deployment until it is signed off.** A
@@ -340,6 +386,7 @@ Rotate all of the following, not only the gateway password:
 | Enrollment tokens used in testing | dashboard, RMM test jobs, shell history | revoke unspent tokens; never reuse a token across environments |
 | Test repository/device passwords | test gateway, test hosts | delete test devices, let production enrollments mint new ones |
 | Azure Artifact Signing service principal | GitHub Actions secrets `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` | create a production-only signer identity with the Certificate Profile Signer role; retire the development one |
+| OpenBao AppRole secret id or token | `secret_id_file` / `token_file` on each device, OpenBao admin | issue a fresh secret id or token for production, revoke the development one, and prove the old value is rejected |
 | GitHub Actions secrets and variables | repository settings | rotate `AZURE_*` and any legacy `SOFTAFRIQUE_SIGNING_*` values; confirm old values no longer sign |
 | Tactical RMM API/deploy credentials | RMM settings, CI | rotate and re-scope to the production tenant |
 | TLS/domain and storage administrative credentials | registrar, dedicated storage server | rotate before the storage server serves customer repositories |
@@ -376,9 +423,10 @@ the gateway, Azure and CI, not in Git.
 * **Key escrow — decided.** Softafrique retains a copy of each device's recovery
   key in a secure vault with restricted, audited access. Customers are told
   plainly that Softafrique holds these keys so it can help restore their data if
-  they lose access to their device. Retrieval remains an operator action;
-  nothing in the agent fetches the key, and `agent reimport` takes it as a file
-  from an operator.
+  they lose access to their device. Retrieval remains an operator action: the
+  agent never fetches the key during a backup. When OpenBao is configured, an
+  operator can pull the key with `agent recover-key` and feed it to
+  `agent reimport`; without OpenBao, `reimport` still takes it as a file.
 * **Certificate-based TLS pinning.** Go enforces TLS 1.2 minimum. There is no
   pin, so a machine trusting a rogue CA could be intercepted. Deferred until
   mohsin decides whether the gateway will publish a stable certificate chain.

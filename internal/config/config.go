@@ -131,6 +131,11 @@ type Config struct {
 
 	// Verbose enables debug-level logging.
 	Verbose bool `yaml:"verbose"`
+
+	// OpenBao, when set, enables key escrow and recovery through Softafrique's
+	// centralized OpenBao. It is optional so a device keeps working with the
+	// gateway's own escrow when OpenBao is not configured.
+	OpenBao *OpenBaoConfig `yaml:"openbao"`
 }
 
 // Default returns a Config populated with platform-appropriate defaults.
@@ -421,6 +426,7 @@ func applyDefaults(cfg *Config) {
 		cfg.Server = normalized
 	}
 	cfg.Repo = strings.ReplaceAll(cfg.Repo, "{device_id}", cfg.DeviceID)
+	applyOpenBaoDefaults(cfg.OpenBao)
 }
 
 // bundledRestic returns the path to a restic binary bundled next to the agent
@@ -472,6 +478,9 @@ func (c *Config) Validate() error {
 	// it so upgraded devices have a route out (enroll/migrate can proceed).
 	if strings.Contains(c.Repo, "@") {
 		c.Repo = secret.SanitizeURL(c.Repo)
+	}
+	if err := validateOpenBao(c.OpenBao); err != nil {
+		return err
 	}
 	return nil
 }

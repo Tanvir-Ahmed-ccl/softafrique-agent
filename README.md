@@ -59,6 +59,13 @@ build used the machine name as the Basic username and had no way to talk to the
 API at all. Conflating them would mean one leaked password gives an attacker both
 the API and the data, so they are stored, compared and used separately.
 
+**The escrowed key can also live in OpenBao.** When `openbao:` is configured,
+enrollment writes the `encryption_key` (never the `device_password`) to a KV v2
+entry, and `agent recover-key` can pull it back after a reimage for
+`agent reimport`. The client has no list, delete or rotate path. Escrow is
+best-effort by default so a vault outage cannot stop a device protecting data;
+set `openbao.required: true` to make escrow failure fail enrollment.
+
 **A gateway outage must not stop backups.** `GET /config` failing on a network
 error or a 5xx leaves the last known configuration in place and the backup
 proceeds, because data protection must not depend on the control plane being up.
@@ -104,13 +111,14 @@ during an incident without stopping the customer's backup service.
 
 | Path | What lives there |
 | --- | --- |
-| `cmd/agent` | The CLI: `enroll`, `unenroll`, `withdraw`, `reimport`, `run`, `service`, `backup`, `selftest`, `status`, `snapshots`, `restore` |
+| `cmd/agent` | The CLI: `enroll`, `unenroll`, `withdraw`, `reimport`, `escrow`, `recover-key`, `run`, `service`, `backup`, `selftest`, `status`, `snapshots`, `restore` |
 | `cmd/validatepath` | Small native helper the MSI calls to validate `BACKUPPATH` |
 | `internal/agent` | Orchestration: enrollment, config sync, status reporting, suspension, 0.1.0 migration |
 | `internal/api` | Gateway client: enroll, config, status, health, error classification |
 | `internal/config` | Config file, defaults, validation |
 | `internal/identity` | Hostname and OS caption, with the Server 2016/2019 "Windows 10" fix |
 | `internal/lock` | Single-instance mutex |
+| `internal/openbao` | OpenBao KV v2 client for encryption-key escrow and recovery |
 | `internal/restic` | restic invocation, exit-code handling, stats, restore |
 | `internal/scheduler` | When to run, retry with jitter, terminal classification |
 | `internal/secret` | DPAPI-sealed credentials |

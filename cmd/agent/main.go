@@ -129,6 +129,10 @@ func run(args []string) int {
 		err = cmdWithdraw(rest)
 	case "reimport":
 		err = cmdReimport(rest)
+	case "escrow":
+		err = cmdEscrow(rest)
+	case "recover-key":
+		err = cmdRecoverKey(rest)
 	case "run":
 		err = cmdRun(rest, false)
 	case "service":
@@ -673,7 +677,8 @@ func cmdWithdraw(args []string) error {
 //
 // This is the recovery path for a machine that was reimaged: the gateway still
 // has the device record and the escrowed key, but the DPAPI blob went with the
-// disk. It is deliberately not part of the RMM scripts, because it needs a
+// disk. The key comes from -key-file, or from OpenBao when openbao is
+// configured. It is deliberately not part of the RMM scripts, because it needs a
 // human with the key in hand.
 func cmdReimport(args []string) error {
 	var keyFile, devicePasswordFile string
@@ -685,13 +690,25 @@ func cmdReimport(args []string) error {
 	if err != nil {
 		return err
 	}
-	if keyFile == "" || devicePasswordFile == "" {
-		return fmt.Errorf("both -key-file and -device-password-file are required")
+	if devicePasswordFile == "" {
+		return fmt.Errorf("-device-password-file is required")
 	}
 	if env.cfg.DeviceID == "" {
 		return fmt.Errorf("set device_id in the config, or pass -device-id: it must match the gateway's record")
 	}
-	key, err := readSecret(keyFile)
+	var key string
+	if keyFile != "" {
+		key, err = readSecret(keyFile)
+	} else if env.cfg.OpenBao.Configured() {
+		ctx, stop := signalCtx()
+		defer stop()
+		key, err = newAgent(env).FetchEscrowedKey(ctx)
+		if err != nil {
+			return fmt.Errorf("no -key-file was given and the key could not be recovered from OpenBao: %w", err)
+		}
+	} else {
+		return fmt.Errorf("-key-file is required, or configure openbao to recover the key")
+	}
 	if err != nil {
 		return err
 	}
@@ -748,6 +765,64 @@ func readSecret(path string) (string, error) {
 		return "", fmt.Errorf("%s is empty", path)
 	}
 	return v, nil
+}
+
+// cmdEscrow writes this device's encryption key to OpenBao now. Enrollment does
+// this automatically when openbao is configured; the command exists to escrow a
+// device that enrolled before OpenBao was available, and to verify access.
+func cmdEscrow(args []string) error {
+	env, err := openEnv(args, true, nil)
+	if err != nil {
+		return err
+	}
+	if !env.cfg.OpenBao.Configured() {
+		return fmt.Errorf("OpenBao is not configured: add an openbao section to %s", config.DefaultConfigPath())
+	}
+	ctx, stop := signalCtx()
+	defer stop()
+	entry, err := newAgent(env).Escrow(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("escrowed the encryption key for %s\n", entry.DeviceID)
+	fmt.Printf("  vault path  %s/%s\n", strings.TrimRight(env.cfg.OpenBao.PathPrefix, "/"), entry.DeviceID)
+	fmt.Printf("  escrowed at %s\n", entry.EscrowedAt)
+	return nil
+}
+
+// cmdRecoverKey fetches the escrowed encryption key and writes it to a file for
+// `agent reimport`. The key is written 0600 and is never printed.
+func cmdRecoverKey(args []string) error {
+	var out string
+	env, err := openEnv(args, true, func(fs *flag.FlagSet) error {
+		fs.StringVar(&out, "out", "", "write the recovered key to this file (0600)")
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !env.cfg.OpenBao.Configured() {
+		return fmt.Errorf("OpenBao is not configured: add an openbao section to %s", config.DefaultConfigPath())
+	}
+	if strings.TrimSpace(out) == "" {
+		return fmt.Errorf("-out is required: the key is written to a file, never printed")
+	}
+	ctx, stop := signalCtx()
+	defer stop()
+	key, err := newAgent(env).FetchEscrowedKey(ctx)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(out, []byte(key+"\n"), 0o600); err != nil {
+		return fmt.Errorf("could not write the recovered key: %w", err)
+	}
+	if err := os.Chmod(out, 0o600); err != nil {
+		return fmt.Errorf("could not restrict the recovered key file: %w", err)
+	}
+	fmt.Printf("recovered the escrowed key to %s\n", out)
+	fmt.Printf("\nuse it with: agent reimport -key-file %s -device-password-file <path> -device-id <id>\n", out)
+	fmt.Printf("delete %s as soon as the re-import succeeds\n", out)
+	return nil
 }
 
 func cmdRun(args []string, asService bool) error {
@@ -1176,6 +1251,8 @@ Setup:
   withdraw    Tell the gateway the device is being decommissioned (best effort,
               used by uninstall while the credentials still exist).
   reimport    Rebuild the credentials from an escrowed key after a reimage.
+  escrow      Send this device's encryption key to OpenBao.
+  recover-key Fetch the escrowed key from OpenBao into a file for reimport.
 
 Running:
   run         Run the scheduled backup loop in the foreground.
@@ -1214,6 +1291,9 @@ restore flags:
 
 snapshots flags:
   -latest               Show only the newest snapshot.
+
+recover-key flags:
+  -out <path>           Write the recovered encryption key to this file (0600).
 
 Exit codes:
   0 ok   1 error   2 bad usage   3 not enrolled   4 action required   5 unhealthy

@@ -92,6 +92,23 @@ func (a *Agent) Enroll(ctx context.Context, token string) (*secret.Credentials, 
 		return nil, err
 	}
 
+	// Escrow before the blob is written so a required escrow failure leaves the
+	// device plainly unenrolled rather than half enrolled. When escrow is not
+	// required, a failure is logged and enrollment continues: the gateway still
+	// holds its own copy of the key, and a vault outage must not stop a customer
+	// device from protecting data.
+	if a.cfg.OpenBao.Configured() {
+		if _, err := a.escrowCredentials(ctx, creds, a.Version); err != nil {
+			if a.cfg.OpenBao.Required {
+				return nil, fmt.Errorf("could not escrow the encryption key in OpenBao: %w", err)
+			}
+			a.log.Warn("could not escrow the encryption key in OpenBao; enrollment continues",
+				"err", err)
+		} else {
+			a.log.Info("escrowed the encryption key in OpenBao", "device_id", creds.DeviceID)
+		}
+	}
+
 	if err := a.secrets.Save(creds); err != nil {
 		return nil, fmt.Errorf("could not write the credentials to %s: %w", a.secrets.Path(), err)
 	}

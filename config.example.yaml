@@ -117,6 +117,34 @@ allow_unc: false
 # Debug logging.
 verbose: false
 
+# Centralized key escrow through Softafrique's OpenBao. Optional: when absent,
+# the gateway keeps its own copy of each device's encryption key and nothing
+# changes. When present, enrollment writes the key to OpenBao as well, and
+# `agent recover-key` can retrieve it after a reimage.
+#
+# Only the encryption key is escrowed, never the device_password. The AppRole
+# secret id and any token are referenced by file, not written here, so this
+# file can stay in place with no secret in it.
+#
+# openbao:
+#   address: "https://openbao.softafrique.net"
+#   # KV v2 mount and per-device path prefix. These defaults are shown.
+#   mount: "secret"
+#   path_prefix: "softafrique/backup-agent/devices"
+#   # Optional namespace header, for a multi-namespace OpenBao.
+#   # namespace: ""
+#   # AppRole authentication. The files must be readable only by SYSTEM and
+#   # Administrators. Set token_file instead if a token is pre-issued.
+#   role_id: "backup-agent"
+#   secret_id_file: "C:\\ProgramData\\SoftafriqueBackupAgent\\openbao-secret-id"
+#   # token_file: "C:\\ProgramData\\SoftafriqueBackupAgent\\openbao-token"
+#   # Internal CA that signs the OpenBao listener, if it is not in the system
+#   # trust store.
+#   # ca_file: "C:\\ProgramData\\SoftafriqueBackupAgent\\openbao-ca.pem"
+#   # Fail enrollment if escrow fails. Off by default so a vault outage cannot
+#   # stop a device from protecting data; the gateway still holds a key copy.
+#   required: false
+
 # ---------------------------------------------------------------------------
 # Not configurable here, by design:
 #
