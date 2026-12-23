@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <?ifndef ProductVersion ?>
-<?define ProductVersion="0.2.36" ?>
+<?define ProductVersion="0.2.37" ?>
 <?endif ?>
 <!--
   Softafrique Backup Agent, WiX v5 (toolset-only: WixToolset.UI and
@@ -34,8 +34,8 @@
     An MSI property would be written to the MSI log; a command line would be
     readable from the process table by every process on the machine.
 
-  * The pilot is unsigned. Signing is a separate gate, documented in
-    docs/OPERATIONS.md.
+  * The tag build signs the two Softafrique executables and the MSI with Azure
+    Artifact Signing; see docs/OPERATIONS.md.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"

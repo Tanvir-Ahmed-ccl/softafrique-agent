@@ -1,7 +1,7 @@
 # Softafrique Backup Agent — deliverable sections for Kwame
 
 Agent-side sections for the joint client-facing document. Merge these with the
-gateway sections; the agent is complete at **0.2.36**, tag `v0.2.36`.
+gateway sections; the agent is complete at **0.2.37**, tag `v0.2.37`.
 
 The operational runbook is [`OPERATIONS.md`](OPERATIONS.md). The exact wire
 contract is [`gateway-contract.md`](gateway-contract.md); if this summary and the
@@ -39,7 +39,7 @@ Request:
   "hostname": "FILESERVER01",
   "os_caption": "Windows Server 2019 Standard",
   "backup_path": "D:\\CustomerData",
-  "agent_version": "0.2.36"
+  "agent_version": "0.2.37"
 }
 ```
 
@@ -119,7 +119,7 @@ body is exactly nine fields:
   "bytes_added": 734003200,
   "last_duration_seconds": 41.2,
   "last_backup_error": "",
-  "agent_version": "0.2.36",
+  "agent_version": "0.2.37",
   "os_caption": "Windows Server 2019 Standard"
 }
 ```
@@ -429,15 +429,11 @@ snapshot, and reactivation is an admin action at
 
 **Decision: Azure Artifact Signing** (formerly Trusted Signing), Basic tier,
 about US$10 per month. Softafrique's internal signing platform is on hold. The
-pilot MSI and executables remain **unsigned today** only because Microsoft's
-organization identity verification is not yet complete; that verification has
-been started and is the gate to activation.
-
-Once verified, tag builds sign `SoftafriqueBackupAgent.exe` and
-`validatepath.exe` before they are packed, then sign the MSI and run
-`signtool verify /pa` on every file. The workflow is inactive until the Artifact
-Signing account variables exist and fails the build if a configured account
-cannot sign or verify.
+the final 0.2.37 tag build signs `SoftafriqueBackupAgent.exe` and
+`validatepath.exe` before they are packed, then signs the MSI and runs
+`signtool verify /pa` on every file. The workflow fails the build if the
+configured account cannot sign or verify; check the signature on the release
+MSI before deployment.
 
 Configure repository variables and secrets:
 
@@ -499,9 +495,9 @@ credential-rotation gate in [`OPERATIONS.md`](OPERATIONS.md#pre-deployment-crede
 
 The canonical artefact is the GitHub release asset for the tag:
 
-- Tag: `v0.2.36`
-- Release: https://github.com/Tanvir-Ahmed-ccl/softafrique-agent/releases/tag/v0.2.36
-- Asset: `SoftafriqueBackupAgent-0.2.36.msi`
+- Tag: `v0.2.37`
+- Release: https://github.com/Tanvir-Ahmed-ccl/softafrique-agent/releases/tag/v0.2.37
+- Asset: `SoftafriqueBackupAgent-0.2.37.msi`
 - Checksum: `SHA256SUMS` on the same release
 
 The tag build publishes the MSI and `SHA256SUMS` from the same job, after signing
@@ -511,8 +507,8 @@ Deployments should pin the release and verify the hash, not pull “the latest
 artifact in Actions”.
 
 The MSI is WiX v5, x64, per-machine, and carries the agent, `restic.exe` and
-`validatepath.exe`. It is unsigned in this release because Azure Artifact
-Signing organization verification is not yet complete.
+`validatepath.exe`. The tag build signs the two Softafrique executables and the
+MSI with Azure Artifact Signing; `restic.exe` is deliberately left unsigned.
 
 ### 4.2 MSI properties
 

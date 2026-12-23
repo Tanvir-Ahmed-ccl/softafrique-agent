@@ -1,7 +1,7 @@
 # Operations runbook
 
 Everything an on-call engineer or a support technician needs. Written for the
-0.2.x line, currently 0.2.36.
+0.2.x line, currently 0.2.37.
 
 ## Where things are
 
@@ -228,14 +228,11 @@ The approved path is **Azure Artifact Signing** (formerly Trusted Signing), Basi
 tier, about US$10 per month. Softafrique's internal signing platform is on hold;
 do not stand up a second path while Artifact Signing is the decision.
 
-Signing is **inactive until Microsoft completes organization identity
-verification** and a Public Trust certificate profile exists. Starting that
-verification is an external business/identity step and is the first deployment
-gate; it cannot be done from this repository. Until it completes, the pilot MSI
-and executables are unsigned and sites with SmartScreen or AppLocker enforced
-may block them.
+The final 0.2.37 tag build uses the configured Artifact Signing account; a
+missing role or mismatched endpoint fails the build rather than shipping an
+unsigned MSI.
 
-Once verification completes:
+Prerequisites:
 
 1. Create the Artifact Signing account and a **Public Trust** certificate
    profile in the account's region.
@@ -263,8 +260,9 @@ The old PFX variables (`SOFTAFRIQUE_SIGNING_PFX_BASE64`,
 `SOFTAFRIQUE_SIGNING_PFX_PASSWORD`) remain only as a fallback for an environment
 that already has a certificate. They are not the plan and should not be
 provisioned. While neither path is configured the step prints a skip and the
-build stays unsigned. If you publish a signed MSI, compute its SHA256 **after**
-signing; the signature changes the hash.
+build stays unsigned; with the Azure account configured it must sign and verify
+or the tag build fails. Compute the published MSI's SHA256 **after** signing;
+the signature changes the hash.
 
 The script does **not** re-sign `restic.exe`. That is third-party code, and
 signing it with Softafrique's certificate would assert authorship of a binary
