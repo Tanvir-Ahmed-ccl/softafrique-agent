@@ -830,7 +830,7 @@ credential-refresh bug you found explains the 401 during enrollment testing; we
 have not worked around it agent-side, because the fix belongs where the
 credential file is reloaded.
 
-## 13. 0.2.37: the six sections, the two small items and the release
+## 13. 0.2.38: the six sections, the two small items and the release
 
 Your acceptance set on 0.2.31 is noted and I have not reopened any of it. The
 six agent-side sections you asked for are in `docs/kwame-deliverable-agent.md`,
@@ -853,7 +853,7 @@ The two small items are closed in this cut:
    cost.
 
 On your outstanding question: yes, the withdrawal endpoint was worth the hour,
-and it is already implemented rather than still pending. It ships in v0.2.37.
+and it is already implemented rather than still pending. It ships in v0.2.38.
 Uninstall calls it before `credentials.dat` is deleted, logs 2xx, 401, 403 and
 offline outcomes, and never fails the uninstall. Reactivation still needs your
 admin call to `/api/v1/admin/device/{device_id}/reenroll`; we have no code path
@@ -866,10 +866,10 @@ timestamp, verifies each with `signtool verify /pa`, and deliberately leaves
 `restic.exe` alone. The tag build uses Artifact Signing when the
 `AZURE_CODE_SIGNING_*` account variables and `AZURE_*` service-principal secrets
 are configured, and fails loudly if a configured account cannot sign or verify.
-The final v0.2.37 tag build uses it; a misconfigured account fails the build
+The final v0.2.38 tag build uses it; a misconfigured account fails the build
 instead of shipping an unsigned MSI.
 
-For deployments, v0.2.37 is cut as a tag, and the tag build publishes the
+For deployments, v0.2.38 is cut as a tag, and the tag build publishes the
 canonical versioned MSI together with `SHA256SUMS` on the GitHub release. The
 checksum is computed from the exact bytes uploaded, after signing when enabled.
 This host cannot build WiX, so the hash is not written into the docs by hand;
@@ -880,8 +880,9 @@ The first four tags were not the release to deploy. CI caught a Windows-only
 test failure where the short-lived `withdraw` command left `agent.log` open, a
 bad column name in the new compiled-UI assertion, a wrong path in the checksum
 step, and a `gh` call that assumed a checkout. All four were fixed and the
-release was re-cut as 0.2.36; v0.2.37 adds OpenBao key escrow and the signed
-final cut.
+release was re-cut as 0.2.36. v0.2.38 adds OpenBao key escrow and the signed
+final cut; v0.2.37 was not deployable because the Windows runner no longer has
+`unzip` on PATH.
 
 ## 14. Decisions accepted, and the deployment gate
 

@@ -1,7 +1,7 @@
 # Operations runbook
 
 Everything an on-call engineer or a support technician needs. Written for the
-0.2.x line, currently 0.2.37.
+0.2.x line, currently 0.2.38.
 
 ## Where things are
 
@@ -228,7 +228,7 @@ The approved path is **Azure Artifact Signing** (formerly Trusted Signing), Basi
 tier, about US$10 per month. Softafrique's internal signing platform is on hold;
 do not stand up a second path while Artifact Signing is the decision.
 
-The final 0.2.37 tag build uses the configured Artifact Signing account; a
+The final 0.2.38 tag build uses the configured Artifact Signing account; a
 missing role or mismatched endpoint fails the build rather than shipping an
 unsigned MSI.
 
@@ -242,8 +242,9 @@ Prerequisites:
 3. Configure the tag build:
    * Repository **variables**: `AZURE_CODE_SIGNING_ENDPOINT`,
      `AZURE_CODE_SIGNING_ACCOUNT`, `AZURE_CODE_SIGNING_PROFILE`.
-   * Repository **secrets**: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
-     `AZURE_CLIENT_SECRET`.
+   * Repository **secrets**: `AZURE_CLIENT_SECRET`. The non-sensitive
+     `AZURE_TENANT_ID` and `AZURE_CLIENT_ID` may be stored as secrets or as
+     variables; the workflow accepts either.
 4. Cut a tag. `scripts/sign-windows.ps1` builds `metadata.json`, signs
    `SoftafriqueBackupAgent.exe` and `validatepath.exe` before the MSI is built,
    then signs the MSI and runs `signtool verify /pa` on each file. The install

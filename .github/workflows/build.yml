@@ -230,14 +230,16 @@ jobs:
             -o build/bin/validatepath.exe ./cmd/validatepath
 
       - name: fetch restic
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          curl -fsSL -o restic.zip \
-            "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_windows_amd64.zip"
-          unzip -jo restic.zip "restic_*_windows_amd64.exe" -d build/bin
-          mv build/bin/restic_*_windows_amd64.exe build/bin/restic.exe
-          rm restic.zip
+          $zip = 'restic.zip'
+          Invoke-WebRequest -Uri "https://github.com/restic/restic/releases/download/v${env:RESTIC_VERSION}/restic_${env:RESTIC_VERSION}_windows_amd64.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath 'build/bin' -Force
+          $exe = Get-ChildItem 'build/bin' -Filter 'restic_*_windows_amd64.exe' -File |
+            Select-Object -First 1
+          if (-not $exe) { throw 'the restic zip did not contain the Windows executable' }
+          Move-Item -LiteralPath $exe.FullName -Destination 'build/bin/restic.exe' -Force
+          Remove-Item -LiteralPath $zip
 
       # Azure Artifact Signing (formerly Trusted Signing) is the approved path.
       # The dlib is installed here rather than assumed on the runner, and the
@@ -267,8 +269,8 @@ jobs:
           AZURE_CODE_SIGNING_ACCOUNT: ${{ vars.AZURE_CODE_SIGNING_ACCOUNT }}
           AZURE_CODE_SIGNING_PROFILE: ${{ vars.AZURE_CODE_SIGNING_PROFILE }}
           AZURE_CODE_SIGNING_CORRELATION_ID: ${{ github.run_id }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           SOFTAFRIQUE_SIGNING_PFX_BASE64: ${{ secrets.SOFTAFRIQUE_SIGNING_PFX_BASE64 }}
           SOFTAFRIQUE_SIGNING_PFX_PASSWORD: ${{ secrets.SOFTAFRIQUE_SIGNING_PFX_PASSWORD }}
@@ -364,8 +366,8 @@ jobs:
           AZURE_CODE_SIGNING_ACCOUNT: ${{ vars.AZURE_CODE_SIGNING_ACCOUNT }}
           AZURE_CODE_SIGNING_PROFILE: ${{ vars.AZURE_CODE_SIGNING_PROFILE }}
           AZURE_CODE_SIGNING_CORRELATION_ID: ${{ github.run_id }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           SOFTAFRIQUE_SIGNING_PFX_BASE64: ${{ secrets.SOFTAFRIQUE_SIGNING_PFX_BASE64 }}
           SOFTAFRIQUE_SIGNING_PFX_PASSWORD: ${{ secrets.SOFTAFRIQUE_SIGNING_PFX_PASSWORD }}

@@ -1,7 +1,7 @@
 # Softafrique Backup Agent — deliverable sections for Kwame
 
 Agent-side sections for the joint client-facing document. Merge these with the
-gateway sections; the agent is complete at **0.2.37**, tag `v0.2.37`.
+gateway sections; the agent is complete at **0.2.38**, tag `v0.2.38`.
 
 The operational runbook is [`OPERATIONS.md`](OPERATIONS.md). The exact wire
 contract is [`gateway-contract.md`](gateway-contract.md); if this summary and the
@@ -39,7 +39,7 @@ Request:
   "hostname": "FILESERVER01",
   "os_caption": "Windows Server 2019 Standard",
   "backup_path": "D:\\CustomerData",
-  "agent_version": "0.2.37"
+  "agent_version": "0.2.38"
 }
 ```
 
@@ -119,7 +119,7 @@ body is exactly nine fields:
   "bytes_added": 734003200,
   "last_duration_seconds": 41.2,
   "last_backup_error": "",
-  "agent_version": "0.2.37",
+  "agent_version": "0.2.38",
   "os_caption": "Windows Server 2019 Standard"
 }
 ```
@@ -429,7 +429,7 @@ snapshot, and reactivation is an admin action at
 
 **Decision: Azure Artifact Signing** (formerly Trusted Signing), Basic tier,
 about US$10 per month. Softafrique's internal signing platform is on hold. The
-the final 0.2.37 tag build signs `SoftafriqueBackupAgent.exe` and
+the final 0.2.38 tag build signs `SoftafriqueBackupAgent.exe` and
 `validatepath.exe` before they are packed, then signs the MSI and runs
 `signtool verify /pa` on every file. The workflow fails the build if the
 configured account cannot sign or verify; check the signature on the release
@@ -439,7 +439,8 @@ Configure repository variables and secrets:
 
 - Variables: `AZURE_CODE_SIGNING_ENDPOINT`, `AZURE_CODE_SIGNING_ACCOUNT`,
   `AZURE_CODE_SIGNING_PROFILE`.
-- Secrets: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`.
+- Secrets: `AZURE_CLIENT_SECRET`. `AZURE_TENANT_ID` and `AZURE_CLIENT_ID` are
+  non-sensitive identifiers and may be secrets or variables.
 
 The CI identity needs the **Artifact Signing Certificate Profile Signer** role;
 subscription Owner or Contributor is not enough. The endpoint is region-specific
@@ -495,9 +496,9 @@ credential-rotation gate in [`OPERATIONS.md`](OPERATIONS.md#pre-deployment-crede
 
 The canonical artefact is the GitHub release asset for the tag:
 
-- Tag: `v0.2.37`
-- Release: https://github.com/Tanvir-Ahmed-ccl/softafrique-agent/releases/tag/v0.2.37
-- Asset: `SoftafriqueBackupAgent-0.2.37.msi`
+- Tag: `v0.2.38`
+- Release: https://github.com/Tanvir-Ahmed-ccl/softafrique-agent/releases/tag/v0.2.38
+- Asset: `SoftafriqueBackupAgent-0.2.38.msi`
 - Checksum: `SHA256SUMS` on the same release
 
 The tag build publishes the MSI and `SHA256SUMS` from the same job, after signing
